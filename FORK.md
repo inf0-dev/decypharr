@@ -18,18 +18,27 @@ Each patch is one reviewed pull request. See the merged PRs for the code and rea
 ## Releasing
 
 Releases are cut by hand, by a maintainer, when there's something to ship (a fix, a security update). There's no
-schedule. On the release branch, tag the merged commit `inf0-v<upstream version>-<n>` (not `v*`: upstream's
-`release.yml` fires on those) and push the tag:
+schedule. One name is used for the git tag, the image tag and the version Decypharr reports:
+`v<upstream version>-inf0.<n>`, counting up from 1 per upstream version (`v2.7.2-inf0.1`, `v2.7.2-inf0.2`, …,
+then `v2.8.0-inf0.1`). Only org admins can create these tags (repository ruleset).
+
+Tag the merged head of the release branch and push the tag. Check `git log` first: the tag must be on the merge of
+the last pull request, not an older commit:
 
 ```sh
-git switch inf0/v2.7.2 && git pull
-git tag -a inf0-v2.7.2-1 -m "inf0 1 on v2.7.2: <what's in it>"
-git push origin inf0-v2.7.2-1
+git fetch origin
+git switch inf0/v2.7.2 && git reset --hard origin/inf0/v2.7.2
+git log --oneline -1
+git tag -a v2.7.2-inf0.1 -m "v2.7.2-inf0.1: <what's in it>"
+git push origin v2.7.2-inf0.1
 ```
 
 `fork-release.yml` runs the full test suite again, then builds `ghcr.io/inf0-dev/decypharr:v2.7.2-inf0.1` (amd64,
 arm64) and signs it keyless with GitHub's OIDC identity for this workflow and tag. Consumers verify that signature
-(subject `https://github.com/inf0-dev/decypharr/.github/workflows/fork-release.yml@refs/tags/inf0-v…`).
+(subject `https://github.com/inf0-dev/decypharr/.github/workflows/fork-release.yml@refs/tags/v…-inf0.…`).
+
+Upstream's workflows (`release.yml`, `beta-docker.yml`, `deploy-docs.yml`) stay in the tree as upstream has them but
+are disabled in this repository's Actions settings: `release.yml` would otherwise also fire on these `v*` tags.
 
 ## Dependencies
 
@@ -39,5 +48,5 @@ base images and the fork's own workflow actions whenever they update. They go th
 ## Moving to a new upstream release
 
 `git fetch upstream --tags`, create `inf0/v<new>` from the new tag, re-apply (cherry-pick) the patches upstream
-hasn't fixed as pull requests, and release `inf0-v<new>-1`. If upstream has fixed everything, stop here and use its
+hasn't fixed as pull requests, and release `v<new>-inf0.1`. If upstream has fixed everything, stop here and use its
 image.
