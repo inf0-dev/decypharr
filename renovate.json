@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Fork release branches only. Go modules: security fixes only (upstream decides versions; routine bumps would make moving to a new upstream release harder). Base images and the fork's own workflows: kept current.",
+  "extends": ["config:recommended", "security:only-security-updates", "helpers:pinGitHubActionDigests"],
+  "baseBranchPatterns": ["/^inf0\\/v.+/"],
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "Base images in the Dockerfile: most CVEs in the image come from these",
+      "matchManagers": ["dockerfile"],
+      "enabled": true
+    },
+    {
+      "description": "Actions in the fork's own workflows (upstream's are left as upstream has them)",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/fork-*.yml"],
+      "enabled": true
+    }
+  ]
+}
