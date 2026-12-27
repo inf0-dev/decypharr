@@ -230,6 +230,8 @@ github.com/huandu/xstrings v1.2.0/go.mod h1:DvyZB1rfVYsBIigL8HwpZgxHwXozlTgGqn63
 github.com/huandu/xstrings v1.3.1/go.mod h1:y5/lhBue+AyNmUVz9RLU9xbLR0o4KIIExikq4ovT0aE=
 github.com/huandu/xstrings v1.3.2 h1:L18LIDzqlW6xN2rEkpdV8+oL/IXWJ1APd+vsdYy4Wdw=
 github.com/huandu/xstrings v1.3.2/go.mod h1:y5/lhBue+AyNmUVz9RLU9xbLR0o4KIIExikq4ovT0aE=
+github.com/inf0-dev/appendstore v0.6.0-inf0.1 h1:HTViWZwW22dOIjVIKmRAqAC3Q/qNn4QOW1wvLq3zVHI=
+github.com/inf0-dev/appendstore v0.6.0-inf0.1/go.mod h1:u2mV2yFSLRfURkDXNnlG9HzeSTTxzV9TfR7QEpaFmt4=
 github.com/javi11/sevenzip v1.6.2-0.20251026160715-ca961b7f1239 h1:XbptA/1kHKOeDZChh599BXNGQ9jfuW1RG8y/e5Oclkc=
 github.com/javi11/sevenzip v1.6.2-0.20251026160715-ca961b7f1239/go.mod h1:+nqMTvWJKqRUQRE0uWjip5scep1PoEk+ZPDX2YwWSSo=
 github.com/jonboulle/clockwork v0.5.0 h1:Hyh9A8u51kptdkR+cqRpT1EebBwTn1oK9YfGYbdFz6I=
@@ -374,8 +376,6 @@ github.com/rs/zerolog v1.35.1 h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=
 github.com/rs/zerolog v1.35.1/go.mod h1:EjML9kdfa/RMA7h/6z6pYmq1ykOuA8/mjWaEvGI+jcw=
 github.com/ryszard/goskiplist v0.0.0-20150312221310-2dfbae5fcf46 h1:GHRpF1pTW19a8tTFrMLUcfWwyC0pnifVo2ClaLq+hP8=
 github.com/ryszard/goskiplist v0.0.0-20150312221310-2dfbae5fcf46/go.mod h1:uAQ5PCi+MFsC7HjREoAz1BU+Mq60+05gifQSsHSDG/8=
-github.com/sirrobot01/appendstore v0.6.0 h1:XLEFABBJJy0GZg3H5QLeT+f2z7XVkzrZq5SGYT8jSJE=
-github.com/sirrobot01/appendstore v0.6.0/go.mod h1:u2mV2yFSLRfURkDXNnlG9HzeSTTxzV9TfR7QEpaFmt4=
 github.com/sirrobot01/facetfs v0.7.0 h1:YxkRfafFfgoio2ZMBa59Jfy3XD9x86Q6VR7TPs8/Omg=
 github.com/sirrobot01/facetfs v0.7.0/go.mod h1:w2cHQQTa1mFQYnpiHwGwfxooNwOVzXaT5y4IY/ES8/I=
 github.com/sirrobot01/hearsay v0.6.5 h1:8fD/ADlxxMkJs7rrBHu5tiZQvJJzgazaibV6Dw/YPAo=
