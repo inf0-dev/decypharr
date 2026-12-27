@@ -1,0 +1,105 @@
+name: Fork release
+
+# Builds and signs ghcr.io/inf0-dev/decypharr when a maintainer pushes an inf0-v<upstream version>-<n> tag on a fork
+# release branch, e.g. inf0-v2.7.2-1 → image tag v2.7.2-inf0.1. Releases are only ever cut by pushing that tag by
+# hand (FORK.md). Not v*: upstream's release.yml fires on those
+on:
+  push:
+    tags:
+      - "inf0-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No caches in a release: nothing another run wrote can end up in what's published
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install FUSE headers
+        run: sudo apt-get update && sudo apt-get install -y libfuse-dev
+
+      - name: Test
+        run: go vet ./... && go test -race ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      # Keyless signing: GitHub's OIDC token proves to Sigstore which workflow, repo and tag built the image
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Version from tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # inf0-v2.7.2-1 → version 2.7.2, channel inf0.1, image tag v2.7.2-inf0.1
+          rest="${TAG#inf0-v}"
+          version="${rest%-*}"
+          n="${rest##*-}"
+          if [ -z "$version" ] || [ "$version" = "$rest" ] || ! [ "$n" -ge 1 ] 2>/dev/null; then
+            echo "Tag ${TAG} is not inf0-v<version>-<n>" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "channel=inf0.${n}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=v${version}-inf0.${n}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/decypharr
+          tags: type=raw,value=${{ steps.version.outputs.image_tag }}
+
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Stamped into the binary: Decypharr reports itself as <version>-<channel>, e.g. 2.7.2-inf0.1
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            CHANNEL=${{ steps.version.outputs.channel }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${OWNER,,}/decypharr@${DIGEST}"
