@@ -49,17 +49,19 @@ type Torbox struct {
 	Profile               *types.Profile
 	config                config.Debrid
 	// downloadPresent is a snapshot of download_present per torrent ID, from the torrent list, that answers repair
-	// probes (CheckFile). It is refetched once it's older than downloadPresentTTL, and replaced whole so torrents
-	// removed from TorBox drop out of it.
+	// probes (CheckFile). It is refetched once it's older than downloadPresentMaxAge (repair_check_max_age), and
+	// replaced whole so torrents removed from TorBox drop out of it.
 	downloadPresent         atomic.Pointer[map[string]bool]
 	downloadPresentMu       sync.Mutex
 	downloadPresentLoadedAt time.Time
+	downloadPresentMaxAge   time.Duration
 }
 
 const (
-	// downloadPresentTTL is how long a download_present snapshot answers repair probes before the next probe refetches
-	// it. Each scheduled sweep therefore sees torrents TorBox has dropped (or added) since the last one.
-	downloadPresentTTL = 10 * time.Minute
+	// defaultDownloadPresentMaxAge is how long a download_present snapshot answers repair probes before the next probe
+	// refetches it, unless repair_check_max_age says otherwise. Shorter than any sensible sweep schedule, so each
+	// scheduled sweep sees torrents TorBox has dropped (or added) since the last one.
+	defaultDownloadPresentMaxAge = 10 * time.Minute
 	// downloadPresentMissRefresh is how old the snapshot must be before a probe for a torrent missing from it refetches
 	// the list, so a torrent added since the last fetch isn't reported unavailable and re-inserted for nothing.
 	downloadPresentMissRefresh = time.Minute
@@ -116,12 +118,23 @@ func New(dc config.Debrid, ratelimits map[string]ratelimit.Limiter) (*Torbox, er
 		autoExpiresLinksAfter = 48 * time.Hour
 	}
 
+	downloadPresentMaxAge := defaultDownloadPresentMaxAge
+	if dc.RepairCheckMaxAge != "" {
+		if d, err := utils.ParseDuration(dc.RepairCheckMaxAge); err == nil && d > 0 {
+			downloadPresentMaxAge = d
+		} else {
+			_log.Warn().Str("repair_check_max_age", dc.RepairCheckMaxAge).Dur("using", downloadPresentMaxAge).
+				Msg("invalid repair_check_max_age, using the default")
+		}
+	}
+
 	tb := &Torbox{
 		Host:                  "https://api.torbox.app/v1",
 		APIKey:                dc.APIKey,
 		accountsManager:       account.NewManager(dc, submitRL, _log),
 		config:                dc,
 		autoExpiresLinksAfter: autoExpiresLinksAfter,
+		downloadPresentMaxAge: downloadPresentMaxAge,
 		client:                newClient(mainRL),
 		submitClient:          newClient(submitRL),
 		logger:                _log,
@@ -696,7 +709,11 @@ func (tb *Torbox) CheckFile(ctx context.Context, infohash, link string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	present, err := tb.downloadPresentSnapshot(ctx, downloadPresentTTL)
+	maxAge := tb.downloadPresentMaxAge
+	if maxAge <= 0 {
+		maxAge = defaultDownloadPresentMaxAge
+	}
+	present, err := tb.downloadPresentSnapshot(ctx, maxAge)
 	if err != nil {
 		return err
 	}
@@ -715,7 +732,7 @@ func (tb *Torbox) CheckFile(ctx context.Context, infohash, link string) error {
 	isPresent, ok := present[torrentID]
 	if !ok {
 		// Not in the snapshot: it may have been added since it was fetched
-		if present, err = tb.downloadPresentSnapshot(ctx, downloadPresentMissRefresh); err != nil {
+		if present, err = tb.downloadPresentSnapshot(ctx, min(downloadPresentMissRefresh, maxAge)); err != nil {
 			return err
 		}
 		isPresent = present[torrentID]

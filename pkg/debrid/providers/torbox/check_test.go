@@ -131,7 +131,7 @@ func TestCheckFileSeesTorrentsDroppedSinceSnapshot(t *testing.T) {
 		t.Fatalf("list fetched %d times within the TTL, want 1", got)
 	}
 
-	ageSnapshot(provider, downloadPresentTTL)
+	ageSnapshot(provider, defaultDownloadPresentMaxAge)
 	if err := provider.CheckFile(t.Context(), "hash", "torbox://17/1"); !errors.Is(err, customerror.HosterUnavailableError) {
 		t.Fatalf("CheckFile after the drop = %v, want HosterUnavailableError", err)
 	}
@@ -178,5 +178,30 @@ func TestCheckFileReportsDownloadNotPresent(t *testing.T) {
 	provider := newCheckProvider(t, list)
 	if err := provider.CheckFile(t.Context(), "hash", "torbox://17/1"); !errors.Is(err, customerror.HosterUnavailableError) {
 		t.Fatalf("CheckFile = %v, want HosterUnavailableError", err)
+	}
+}
+
+// repair_check_max_age sets how old the snapshot may get: within it nothing is refetched, past it the next probe does
+func TestCheckFileHonorsConfiguredMaxAge(t *testing.T) {
+	list := &fakeTorrentList{torrents: map[int]bool{17: true}}
+	provider := newCheckProvider(t, list)
+	provider.downloadPresentMaxAge = time.Hour
+
+	if err := provider.CheckFile(t.Context(), "hash", "torbox://17/1"); err != nil {
+		t.Fatalf("CheckFile = %v, want nil", err)
+	}
+	list.set(map[int]bool{}) // 17 removed from TorBox
+
+	ageSnapshot(provider, 30*time.Minute) // past the default, within the configured hour
+	if err := provider.CheckFile(t.Context(), "hash", "torbox://17/1"); err != nil {
+		t.Fatalf("CheckFile within the configured max age = %v, want nil (answered from the snapshot)", err)
+	}
+	if got := list.count(); got != 1 {
+		t.Fatalf("list fetched %d times within the configured max age, want 1", got)
+	}
+
+	ageSnapshot(provider, time.Hour)
+	if err := provider.CheckFile(t.Context(), "hash", "torbox://17/1"); !errors.Is(err, customerror.HosterUnavailableError) {
+		t.Fatalf("CheckFile past the configured max age = %v, want HosterUnavailableError", err)
 	}
 }
