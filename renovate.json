@@ -1,9 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Fork release branches only. Go modules: security fixes only (upstream decides versions; routine bumps would make moving to a new upstream release harder). Base images and the fork's own workflows: kept current.",
+  "description": "Fork release branches only, skipping docs/ (upstream's docs website, not part of the image). Go modules: security fixes only (upstream decides versions; routine bumps would make moving to a new upstream release harder). Base images and the fork's own workflows: kept current.",
   "extends": ["config:recommended", "security:only-security-updates", "helpers:pinGitHubActionDigests"],
   "baseBranchPatterns": ["/^inf0\\/v.+/"],
   "postUpdateOptions": ["gomodTidy"],
+  "ignorePaths": ["**/node_modules/**", "docs/**"],
   "packageRules": [
     {
       "description": "Base images in the Dockerfile: most CVEs in the image come from these",
