@@ -12,6 +12,12 @@
       "enabled": true
     },
     {
+      "description": "The golang build image stays on the Go minor in go.mod's toolchain (1.26), so the image is built with the Go that CI tests. Moving to a new Go minor is a deliberate PR changing go.mod and the Dockerfile together",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["golang"],
+      "allowedVersions": "/^1\\.26(\\.|-|$)/"
+    },
+    {
       "description": "Actions in the fork's own workflows (upstream's are left as upstream has them)",
       "matchManagers": ["github-actions"],
       "matchFileNames": [".github/workflows/fork-*.yml"],
