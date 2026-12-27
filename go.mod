@@ -140,3 +140,7 @@ require (
 	modernc.org/sqlite v1.21.1 // indirect
 	zombiezen.com/go/sqlite v0.13.1 // indirect
 )
+
+// inf0: our build of appendstore v0.6.0 with a fix for concurrent ForEach calls racing on the sorted-key cache
+// (inf0-dev/appendstore#1). Drop once upstream appendstore releases a fix.
+replace github.com/sirrobot01/appendstore => github.com/inf0-dev/appendstore v0.6.0-inf0.1
