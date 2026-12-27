@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	json "github.com/bytedance/sonic"
@@ -47,10 +48,24 @@ type Torbox struct {
 	logger                zerolog.Logger
 	Profile               *types.Profile
 	config                config.Debrid
-	downloadPresentCache  sync.Map
-	downloadPresentMu     sync.Mutex
-	downloadPresentLoaded bool
+	// downloadPresent is a snapshot of download_present per torrent ID, from the torrent list, that answers repair
+	// probes (CheckFile). It is refetched once it's older than downloadPresentMaxAge (repair_check_max_age), and
+	// replaced whole so torrents removed from TorBox drop out of it.
+	downloadPresent         atomic.Pointer[map[string]bool]
+	downloadPresentMu       sync.Mutex
+	downloadPresentLoadedAt time.Time
+	downloadPresentMaxAge   time.Duration
 }
+
+const (
+	// defaultDownloadPresentMaxAge is how long a download_present snapshot answers repair probes before the next probe
+	// refetches it, unless repair_check_max_age says otherwise. Shorter than any sensible sweep schedule, so each
+	// scheduled sweep sees torrents TorBox has dropped (or added) since the last one.
+	defaultDownloadPresentMaxAge = 10 * time.Minute
+	// downloadPresentMissRefresh is how old the snapshot must be before a probe for a torrent missing from it refetches
+	// the list, so a torrent added since the last fetch isn't reported unavailable and re-inserted for nothing.
+	downloadPresentMissRefresh = time.Minute
+)
 
 func New(dc config.Debrid, ratelimits map[string]ratelimit.Limiter) (*Torbox, error) {
 	cfg := config.Get()
@@ -103,12 +118,23 @@ func New(dc config.Debrid, ratelimits map[string]ratelimit.Limiter) (*Torbox, er
 		autoExpiresLinksAfter = 48 * time.Hour
 	}
 
+	downloadPresentMaxAge := defaultDownloadPresentMaxAge
+	if dc.RepairCheckMaxAge != "" {
+		if d, err := utils.ParseDuration(dc.RepairCheckMaxAge); err == nil && d > 0 {
+			downloadPresentMaxAge = d
+		} else {
+			_log.Warn().Str("repair_check_max_age", dc.RepairCheckMaxAge).Dur("using", downloadPresentMaxAge).
+				Msg("invalid repair_check_max_age, using the default")
+		}
+	}
+
 	tb := &Torbox{
 		Host:                  "https://api.torbox.app/v1",
 		APIKey:                dc.APIKey,
 		accountsManager:       account.NewManager(dc, submitRL, _log),
 		config:                dc,
 		autoExpiresLinksAfter: autoExpiresLinksAfter,
+		downloadPresentMaxAge: downloadPresentMaxAge,
 		client:                newClient(mainRL),
 		submitClient:          newClient(submitRL),
 		logger:                _log,
@@ -366,29 +392,48 @@ func (tb *Torbox) GetTorrent(torrentId string) (*types.Torrent, error) {
 	return t, nil
 }
 
-func (tb *Torbox) loadDownloadPresent(ctx context.Context) error {
+func (tb *Torbox) loadDownloadPresent(ctx context.Context) (map[string]bool, error) {
+	present := make(map[string]bool)
 	offset := 0
-	total := 0
 	for {
 		var res TorrentsListResponse
 		resp, err := tb.doGetWithClient(ctx, tb.client, "/api/torrents/mylist", map[string]string{"offset": fmt.Sprintf("%d", offset)}, &res)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("torbox API error: Status: %d", resp.StatusCode)
+			return nil, fmt.Errorf("torbox API error: Status: %d", resp.StatusCode)
 		}
 		if res.Data == nil || len(*res.Data) == 0 {
 			break
 		}
 		for _, t := range *res.Data {
-			tb.downloadPresentCache.Store(strconv.Itoa(t.Id), t.DownloadPresent)
+			present[strconv.Itoa(t.Id)] = t.DownloadPresent
 		}
-		total += len(*res.Data)
 		offset += len(*res.Data)
 	}
-	tb.logger.Info().Int("count", total).Msg("loaded download_present cache for repair")
-	return nil
+	tb.logger.Info().Int("count", len(present)).Msg("loaded download_present cache for repair")
+	return present, nil
+}
+
+// downloadPresentSnapshot returns the download_present snapshot, refetching it first when there is none yet or it is
+// at least maxAge old. Concurrent callers share one fetch.
+func (tb *Torbox) downloadPresentSnapshot(ctx context.Context, maxAge time.Duration) (map[string]bool, error) {
+	tb.downloadPresentMu.Lock()
+	defer tb.downloadPresentMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if current := tb.downloadPresent.Load(); current != nil && time.Since(tb.downloadPresentLoadedAt) < maxAge {
+		return *current, nil
+	}
+	present, err := tb.loadDownloadPresent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tb.downloadPresent.Store(&present)
+	tb.downloadPresentLoadedAt = time.Now()
+	return present, nil
 }
 
 func (tb *Torbox) UpdateTorrent(t *types.Torrent) error {
@@ -664,19 +709,14 @@ func (tb *Torbox) CheckFile(ctx context.Context, infohash, link string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	tb.downloadPresentMu.Lock()
-	if err := ctx.Err(); err != nil {
-		tb.downloadPresentMu.Unlock()
+	maxAge := tb.downloadPresentMaxAge
+	if maxAge <= 0 {
+		maxAge = defaultDownloadPresentMaxAge
+	}
+	present, err := tb.downloadPresentSnapshot(ctx, maxAge)
+	if err != nil {
 		return err
 	}
-	if !tb.downloadPresentLoaded {
-		if err := tb.loadDownloadPresent(ctx); err != nil {
-			tb.downloadPresentMu.Unlock()
-			return err
-		}
-		tb.downloadPresentLoaded = true
-	}
-	tb.downloadPresentMu.Unlock()
 
 	torrentID := link
 	if after, ok := strings.CutPrefix(link, "torbox://"); ok {
@@ -689,13 +729,18 @@ func (tb *Torbox) CheckFile(ctx context.Context, infohash, link string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if present, ok := tb.downloadPresentCache.Load(torrentID); ok {
-		if !present.(bool) {
-			return customerror.HosterUnavailableError
+	isPresent, ok := present[torrentID]
+	if !ok {
+		// Not in the snapshot: it may have been added since it was fetched
+		if present, err = tb.downloadPresentSnapshot(ctx, min(downloadPresentMissRefresh, maxAge)); err != nil {
+			return err
 		}
-		return nil
+		isPresent = present[torrentID]
 	}
-	return customerror.HosterUnavailableError
+	if !isPresent {
+		return customerror.HosterUnavailableError
+	}
+	return nil
 }
 
 func (tb *Torbox) GetAvailableSlots() (int, error) {

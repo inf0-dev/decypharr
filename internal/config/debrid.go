@@ -23,6 +23,7 @@ type Debrid struct {
 	DownloadLinksRefreshInterval string   `json:"download_links_refresh_interval,omitempty"`
 	Workers                      int      `json:"workers,omitempty"`
 	AutoExpireLinksAfter         string   `json:"auto_expire_links_after,omitempty"`
+	RepairCheckMaxAge            string   `json:"repair_check_max_age,omitempty"` // TorBox: how old its torrent list may get before a repair probe refetches it (default 10m)
 	UserAgent                    string   `json:"user_agent,omitempty"`
 
 	// Folder
