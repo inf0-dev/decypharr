@@ -2,6 +2,8 @@ module github.com/sirrobot01/decypharr
 
 go 1.26.5
 
+toolchain go1.26.12
+
 require (
 	github.com/Tensai75/nzbparser v0.1.0
 	github.com/Tensai75/subjectparser v0.1.0
