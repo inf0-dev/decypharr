@@ -2,12 +2,17 @@ name: Fork CI
 
 # Checks every change to a fork release branch (inf0/v*) before it can merge: the full test suite, go vet,
 # govulncheck and CodeQL. The branch ruleset requires the three jobs below. Pushes to the branches run it too, so
-# code scanning has a baseline to compare pull requests against.
+# code scanning has a baseline to compare pull requests against. It also runs weekly on the default branch (the
+# current release branch), so a vulnerability published after the last change still fails a run and GitHub emails
+# about it, instead of waiting for the next pull request.
 on:
   pull_request:
     branches: ["inf0/v*"]
   push:
     branches: ["inf0/v*"]
+  schedule:
+    - cron: "17 14 * * 1" # Mondays 14:17 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
